@@ -50,9 +50,9 @@ The office-api Edge Function reads these values from its server environment:
 - N8N_WEBHOOK_SECRET
 - N8N_TTS_SECRET (optional; defaults to N8N_WEBHOOK_SECRET)
 - OFFICE_ALLOWED_USER_ID
-- SUPABASE_SERVICE_ROLE_KEY
+- SUPABASE_SECRET_KEY (preferred; a Supabase secret API key). If unset, the function falls back to SUPABASE_SERVICE_ROLE_KEY for compatibility.
 
-Supabase supplies the project URL and anonymous/publishable key to Edge Functions. Secret keys must remain in Supabase's server-side secret store; never copy their values into browser code or GitHub.
+Supabase supplies the project URL and anonymous/publishable key to Edge Functions. Secret keys must remain in Supabase's server-side secret store; never copy their values into browser code or GitHub. Supabase is transitioning legacy service_role keys to the new secret-key format, so set SUPABASE_SECRET_KEY before publishing this branch.
 
 The deployed office-monitor function accepts authenticated monitoring posts from n8n and records them in public.workflow_monitoring. It is separate from the chat and TTS endpoints.
 
