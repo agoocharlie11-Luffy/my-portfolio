@@ -13,7 +13,7 @@ const bots=[
 {id:'caption',name:'Caption Bot',desc:'Planned video transcription and caption generation department.',workflow:'Video workflow connection not configured',state:'planned'},
 {id:'posting',name:'Posting Bot',desc:'Planned publishing and post-status tracking for Facebook and YouTube.',workflow:'Publishing workflow connection not configured',state:'planned'},
 {id:'scheduler',name:'Scheduler Bot',desc:'Coordinates scheduled tasks and upcoming automation runs.',workflow:'Existing schedule triggers are managed inside n8n',state:'pending'}];
-let session=null,selected='manager',renderer,scene,camera,controls,clock3d,energy,figure,figureMat,recognition=null,recognizing=false,visualMode='idle',speakTimer=null,lipSyncRaf=null,audioCtx=null,analyser=null,freqData=null,activeAudio=null,resizeObserver;
+let session=null,conversationId=sessionStorage.getItem('charlie-office-conversation-id')||null,selected='manager',renderer,scene,camera,controls,clock3d,energy,figure,figureMat,recognition=null,recognizing=false,visualMode='idle',speakTimer=null,lipSyncRaf=null,audioCtx=null,analyser=null,freqData=null,activeAudio=null,resizeObserver;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function setVoiceDynamics(level,mouth){
   const root=document.documentElement;
@@ -38,16 +38,30 @@ function setMode(mode){
   if(figureMat)figureMat.opacity=mode==='idle'?.12:mode==='thinking'?.35:.92;
 }
 function showLogin(){$('login').hidden=false;$('app').hidden=true}
-function showApp(){$('login').hidden=true;$('app').hidden=false;if(!renderer)initScene();setMode('idle');renderDepartments();selectBot(selected);refreshData();initSpeech()}
+async function restoreConversation(){
+  if(!session||!supabase||!conversationId)return;
+  try{
+    const {data,error}=await supabase.functions.invoke(CONFIG.edgeFunction,{body:{action:'history',conversationId}});
+    if(error)throw error;
+    if(!Array.isArray(data?.messages)||!data.messages.length)return;
+    const log=$('chat-log');
+    log.replaceChildren();
+    for(const message of data.messages){
+      const role=message.role==='user'?'user':'assistant';
+      addMessage(role,message.content||'',message.name||(role==='user'?'YOU':'CHARLIE'));
+    }
+  }catch(error){console.warn('Unable to restore Charlie conversation:',error)}
+}
+function showApp(){$('login').hidden=true;$('app').hidden=false;if(!renderer)initScene();setMode('idle');renderDepartments();selectBot(selected);refreshData();initSpeech();if(conversationId&&$('chat-log').dataset.historyLoaded!=='true'){$('chat-log').dataset.historyLoaded='true';restoreConversation()}}
 function setError(s){$('login-error').textContent=s||''}
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();setError('');if(!supabase){setError('Supabase configuration is missing in office/config.js.');return}const {data,error}=await supabase.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error){setError(error.message);return}session=data.session;showApp()});
-$('signout').addEventListener('click',async()=>{if(supabase)await supabase.auth.signOut();session=null;stopRecognition();stopLipSync();showLogin()});
+$('signout').addEventListener('click',async()=>{if(supabase)await supabase.auth.signOut();session=null;conversationId=null;sessionStorage.removeItem('charlie-office-conversation-id');$('chat-log').dataset.historyLoaded='false';stopRecognition();stopLipSync();showLogin()});
 $('refresh').addEventListener('click',refreshData);
 function statusLabel(s){return s==='active'?'CONNECTED':s==='planned'?'PLANNED':'SETUP'}
 function renderDepartments(){const root=$('departments');root.innerHTML='';for(const b of bots){const el=document.createElement('button');el.type='button';el.className='department'+(b.id===selected?' selected':'');const strong=document.createElement('strong');strong.textContent=b.name;const p=document.createElement('p');p.textContent=b.desc;const status=document.createElement('span');status.className='status '+b.state;status.textContent=statusLabel(b.state);el.append(strong,p,status);el.addEventListener('click',()=>selectBot(b.id));root.appendChild(el)}}
 function selectBot(id){selected=id;const b=bots.find(x=>x.id===id);if(!b)return;$('bot-name').textContent=b.name;$('bot-desc').textContent=b.desc;$('bot-workflow').textContent=b.workflow;$('bot-status').textContent=statusLabel(b.state);$('bot-status').className='status '+b.state;renderDepartments()}
-async function refreshData(){if(!session||!supabase)return;$('connection').textContent='SYNCING';try{const {data,error}=await supabase.functions.invoke(CONFIG.edgeFunction,{body:{action:'overview'}});if(error)throw error;if(data?.workflows)for(const w of data.workflows){const b=bots.find(x=>x.id===w.id);if(b&&w.status)b.state=w.status}$('connection').textContent=data?.backendConnected?'BACKEND CONNECTED':'AUTHENTICATED';$('connection').className='pill status active';const logs=data?.recentExecutions||[];$('activity').textContent=logs.length?logs.map(x=>`${x.workflowName||'Workflow'} · ${x.status||'Unknown'} · ${x.startedAt||''}`).join('\n'):'No recent execution records returned yet.';renderDepartments();selectBot(selected)}catch(e){$('connection').textContent='BACKEND OFFLINE';$('connection').className='pill muted-pill';$('activity').textContent='The secure backend is not reachable yet. Check the Supabase Edge Function and n8n webhook configuration.'}}
-function addMessage(role,text){const wrap=document.createElement('div');wrap.className='message '+role;const label=document.createElement('span');label.className='message-label';label.textContent=role==='user'?'YOU':'CHARLIE';const p=document.createElement('p');p.textContent=text;wrap.append(label,p);$('chat-log').appendChild(wrap);$('chat-log').scrollTop=$('chat-log').scrollHeight;return p}
+async function refreshData(){if(!session||!supabase)return;$('connection').textContent='SYNCING';try{const {data,error}=await supabase.functions.invoke(CONFIG.edgeFunction,{body:{action:'overview'}});if(error)throw error;const connected=data?.backendConnected===true;$('connection').textContent=connected?'AI ONLINE':'N8N OFFLINE';$('connection').className=connected?'pill status active':'pill muted-pill';const logs=data?.activity||[];$('activity').textContent=logs.length?logs.map(x=>`${x.agent_id||'Agent'} → ${x.delegated_to||'Charlie'} · ${x.created_at?new Date(x.created_at).toLocaleString():''}`).join('\\n'):'No recent handoffs returned yet.';renderDepartments();selectBot(selected)}catch(e){$('connection').textContent='BACKEND OFFLINE';$('connection').className='pill muted-pill';$('activity').textContent='The secure backend is not reachable yet. Check the Supabase Edge Function and n8n webhook configuration.'}}
+function addMessage(role,text,displayName){const wrap=document.createElement('div');wrap.className='message '+role;const label=document.createElement('span');label.className='message-label';label.textContent=displayName||(role==='user'?'YOU':'CHARLIE');const p=document.createElement('p');p.textContent=text;wrap.append(label,p);$('chat-log').appendChild(wrap);$('chat-log').scrollTop=$('chat-log').scrollHeight;return p}
 function voiceLocale(){return $('language').value||'en-US'}
 function stopLipSync(){
   if(lipSyncRaf){cancelAnimationFrame(lipSyncRaf);lipSyncRaf=null}
@@ -184,21 +198,32 @@ async function askAssistant(message){
         action:'chat',
         message:text,
         language:voiceLocale(),
-        voice:true
+        voice:true,
+        conversationId:conversationId||undefined
       }
     });
     if(error)throw error;
+    const messages=Array.isArray(data?.messages)?data.messages.filter(item=>item&&typeof item.content==='string'&&item.content.trim()):[];
     const reply=typeof data?.reply==='string'?data.reply:
       typeof data?.output==='string'?data.output:
       typeof data?.text==='string'?data.text:
-      typeof data?.response==='string'?data.response:'';
+      typeof data?.response==='string'?data.response:
+      messages.map(item=>item.content.trim()).join('\\n\\n');
     if(!reply){
       addMessage('assistant',data?.error||'Charlie did not return a text reply.');
       $('chat-status').textContent='AI workflow not ready';
       setMode('idle');
       return;
     }
-    addMessage('assistant',reply);
+    if(typeof data?.conversationId==='string'){
+      conversationId=data.conversationId;
+      sessionStorage.setItem('charlie-office-conversation-id',conversationId);
+    }
+    if(messages.length){
+      for(const message of messages)addMessage('assistant',message.content,message.name||'CHARLIE');
+    }else{
+      addMessage('assistant',reply);
+    }
     $('chat-status').textContent='Reply received';
     await playElevenLabsAudio(data);
   }catch(err){
