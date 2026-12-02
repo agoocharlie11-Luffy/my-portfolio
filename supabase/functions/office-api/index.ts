@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
   const allowedUserId = Deno.env.get("OFFICE_ALLOWED_USER_ID");
   const n8nBaseUrl = Deno.env.get("N8N_BASE_URL")?.replace(/\/$/, "");
   const webhookSecret = Deno.env.get("N8N_WEBHOOK_SECRET");
-  const ttsSecret = Deno.env.get("N8N_TTS_SECRET") ?? webhookSecret;
+  const ttsSecret = Deno.env.get("N8N_TTS_WEBHOOK_SECRET") ?? webhookSecret;
 
   if (!supabaseUrl || !supabaseAnonKey || !serviceKey || !allowedUserId || !n8nBaseUrl || !webhookSecret) {
     return json({ error: "Server configuration incomplete" }, 503, origin);
