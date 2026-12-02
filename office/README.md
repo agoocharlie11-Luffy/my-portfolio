@@ -1,60 +1,73 @@
-# Private 3D AI Office — setup
+# Charlie AI Office — talking agent setup
 
-This is a separate static app at `/office/`. The existing portfolio homepage is not modified.
+The /office/ page is a separate static app; the existing portfolio homepage remains separate. This branch updates the chat client to match the deployed Supabase Edge Function and describes the existing voice setup.
 
-## Current build
+## Current product
 
-- Three.js 3D office with six selectable bot profiles.
-- Supabase email/password authentication; there is no public sign-up UI.
-- Two known n8n workflows are listed from the previously inspected workspace:
-  - Gmail Invoice to Xero — `tQI3pUdsQbnJuuaK`
-  - Weekly Xero Financial Summary — `mRYVXiXmHJYcbaud`
-- Both workflows are marked **setup/pending** until the server-side API successfully verifies their live state.
-- No run buttons or workflow mutation actions are exposed yet.
+- Hologram avatar with idle and speaking states, audio-level animation, and a mouth-sync overlay.
+- Typed chat and browser microphone input.
+- English and Filipino/Tagalog language selection for speech recognition and voice output.
+- Supabase email/password sign-in; public sign-up is not shown.
+- Six selectable AI department profiles.
+- Supabase stores messages and conversation history. n8n provides the language-model reply and optional text-to-speech.
 
-## 1. Configure Supabase Auth
+Voice input depends on browser speech-recognition support and microphone permission. Text remains available when voice input is unavailable. The speaking response depends on the charlie-tts webhook returning usable audio.
 
-1. Create or use a Supabase project on the Free plan.
-2. In Supabase Project Settings → API, copy the Project URL and anon/publishable key.
-3. Edit `office/config.js` and enter those two public client values.
-4. In Authentication → URL Configuration, set:
-   - Site URL: `https://agoocharlie11-luffy.github.io`
-   - Redirect URL: `https://agoocharlie11-luffy.github.io/my-portfolio/office/`
-5. Disable public sign-ups. Create/invite only approved users from the Supabase dashboard.
-6. Keep email/password sign-in enabled.
+## Existing backend contract
 
-The anon/publishable key is designed to be public. Never place a Supabase service-role/secret key, database password, n8n API key, or webhook secret in this repository.
+The deployed office-api Edge Function has three actions:
 
-## 2. Deploy the secure n8n monitoring function
+- overview: checks the n8n /healthz endpoint and returns recent delegation activity.
+- history: returns up to 40 messages for the signed-in user's conversation.
+- chat: calls the n8n AI webhook, optionally calls the voice webhook, and persists the exchange in public.office_messages.
 
-The Edge Function source is in `supabase/functions/office-api/index.ts`. It verifies the caller's Supabase JWT and checks an allowlisted Supabase user ID before contacting n8n. It only implements read-only overview monitoring.
+The function verifies the Supabase access token and checks OFFICE_ALLOWED_USER_ID. It uses a server-side service key for its private database operations. It is not a general-purpose n8n proxy and does not expose workflow run controls.
 
-Install the Supabase CLI, log in and link this project, then set secrets and deploy:
+The deployed function expects these n8n endpoints:
 
-```sh
-supabase login
-supabase link --project-ref YOUR_PROJECT_REF
-supabase secrets set N8N_BASE_URL=https://agoocharlie11.app.n8n.cloud
-supabase secrets set N8N_API_KEY=YOUR_N8N_API_KEY
-supabase secrets set OFFICE_ALLOWED_USER_ID=YOUR_SUPABASE_AUTH_USER_UUID
-supabase functions deploy office-api
-```
+| Webhook path | Request | Expected response |
+| --- | --- | --- |
+| /webhook/charlie-chat | { "message": "<prompt>" } | A non-empty string in reply, output, text, or response |
+| /webhook/charlie-tts | { "message": "<spoken reply>", "language": "en-US" or "fil-PH" } | { "audioBase64": "...", "audioMimeType": "audio/mpeg" } |
 
-Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to Edge Functions. Do not commit secret values.
+Verified in the n8n editor: both Charlie AI workflows are published. Their POST webhook paths are `/webhook/charlie-chat` and `/webhook/charlie-tts`, and each webhook uses a separate Header Auth credential. The Edge Function sends `x-office-secret`; the corresponding Header Auth names and secret values should remain configured in n8n. The health endpoint is verified, but no paid LLM or TTS execution was run.
 
-## 3. Security and controls
+## Configure Supabase Auth
 
-- GitHub Pages is public hosting; the login screen gates the UI but does not make source files private.
-- Supabase Auth protects access to the app.
-- The Edge Function independently verifies the JWT and allowlisted user ID.
-- n8n API credentials remain in Supabase Edge Function secrets.
-- This first function is read-only. It does not trigger workflows, modify Xero, or expose a generic n8n proxy.
-- Do not add run controls until dedicated n8n webhook entry points have been created, protected with Header Auth, tested, and explicitly allowlisted server-side.
+1. In Supabase Authentication → URL Configuration, set the site URL to https://agoocharlie11-luffy.github.io.
+2. Add https://agoocharlie11-luffy.github.io/my-portfolio/office/ as a redirect URL.
+3. Disable public sign-ups and invite only approved users.
+4. Keep email/password sign-in enabled.
+5. Keep the public publishable key in office/config.js. Never add a Supabase secret/service key, database password, n8n API key, or webhook secret to this repository.
 
-## 4. Publish
+The application uses project ezhpmphbbunlspwkxmwa through office/config.js. Confirm the app is pointed at the intended project before publishing.
+
+## Server-side secrets
+
+The office-api Edge Function reads these values from its server environment:
+
+- N8N_BASE_URL
+- N8N_WEBHOOK_SECRET
+- N8N_TTS_WEBHOOK_SECRET (optional; defaults to N8N_WEBHOOK_SECRET)
+- OFFICE_ALLOWED_USER_ID
+- SUPABASE_SECRET_KEYS (Supabase-provided JSON map; the function prefers its `default` secret key and falls back to the built-in `SUPABASE_SERVICE_ROLE_KEY`).
+
+Supabase supplies the project URL and anonymous/publishable key to Edge Functions. Secret keys must remain in Supabase's server-side secret store; never copy their values into browser code or GitHub. The function uses Supabase's default secret-key map when present and otherwise uses the built-in legacy service-role key. No custom secret key needs to be added for this branch.
+
+The deployed office-monitor function accepts authenticated monitoring posts from n8n and records them in public.workflow_monitoring. It is separate from the chat and TTS endpoints.
+
+## Privacy and access
+
+- GitHub Pages serves public static files. The sign-in screen gates app access but does not make source files private.
+- The Supabase function independently validates the caller and allowlisted user ID.
+- RLS is enabled for the office tables. The function performs private reads and writes using its server-side credential; do not add broad client-side table policies.
+- n8n credentials and webhook secrets stay on the server.
+- No workflow execution controls are exposed from the browser.
+
+## Publish
 
 The app URL is:
 
 https://agoocharlie11-luffy.github.io/my-portfolio/office/
 
-GitHub Pages must publish from the repository's `main` branch. Static assets under `office/` are served automatically. The portfolio root page remains untouched.
+GitHub Pages publishes from the repository's main branch. Review this branch and verify the n8n chat and TTS endpoints before merging or publishing it.
