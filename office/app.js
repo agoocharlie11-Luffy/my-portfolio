@@ -95,44 +95,37 @@ function attachAnalyser(audioEl){
 function startLipSync(audioEl){
   stopLipSync();
   const hasAnalyser=audioEl?attachAnalyser(audioEl):false;
-  let phase=0;
+  let phase=0,smoothedLevel=0,smoothedMouth=0;
   const step=()=>{
-    phase+=.19;
-    let level=0,mouth=0;
+    phase+=.13;
+    let targetLevel=.12,targetMouth=.08;
     if(hasAnalyser&&analyser&&freqData&&audioEl&&!audioEl.paused&&!audioEl.ended){
       analyser.getByteFrequencyData(freqData);
-      let sum=0,voiceSum=0;
-      const voiceBins=Math.min(freqData.length,40);
-      for(let i=0;i<voiceBins;i++){
-        const v=freqData[i]/255;
-        sum+=v;
-        if(i>=2&&i<=28)voiceSum+=v;
+      let voiceEnergy=0,weightTotal=0;
+      const voiceBins=Math.min(freqData.length,36);
+      for(let i=2;i<voiceBins;i++){
+        const weight=i<22?1.35:.65;
+        voiceEnergy+=(freqData[i]/255)*weight;
+        weightTotal+=weight;
       }
-      const avg=sum/voiceBins;
-      const speechEnergy=voiceSum/27;
-      level=clamp(speechEnergy*2.1,0,1);
-      const syllableMod=.55+.45*Math.sin(phase*3.7);
-      mouth=clamp((avg*1.9+speechEnergy*1.1)*syllableMod,0,1);
+      const energy=voiceEnergy/weightTotal;
+      targetLevel=clamp((energy-.035)*3.15,0,.9);
+      targetMouth=clamp((energy-.04)*4.25,0,1);
     }else{
-      const cadence=Math.abs(Math.sin(phase*1.65))*Math.abs(Math.cos(phase*.85));
-      level=clamp(cadence*.85,0,1);
-      mouth=clamp(cadence*.95,0,1);
+      const fallback=Math.max(0,Math.sin(phase*1.55))*Math.max(0,Math.sin(phase*.72+.9));
+      targetLevel=.14+fallback*.22;
+      targetMouth=.1+fallback*.34;
     }
-    setVoiceDynamics(level,mouth);
-    if(energy){
-      const a=energy.geometry.attributes.position;
-      const base=energy.userData.base;
-      for(let i=0;i<a.count;i++){
-        const x=base[i*3],y=base[i*3+1],z=base[i*3+2];
-        const wave=Math.sin(phase*2.5+y*3+Math.atan2(z,x)*2)*(.006+level*.014);
-        a.setXYZ(i,x*(1+wave*2),y+wave,z*(1+wave*2));
-      }
-      a.needsUpdate=true;
-    }
+    const levelRate=targetLevel>smoothedLevel?.18:.075;
+    const mouthRate=targetMouth>smoothedMouth?.24:.10;
+    smoothedLevel+=(targetLevel-smoothedLevel)*levelRate;
+    smoothedMouth+=(targetMouth-smoothedMouth)*mouthRate;
+    setVoiceDynamics(smoothedLevel,smoothedMouth);
     lipSyncRaf=requestAnimationFrame(step);
   };
   lipSyncRaf=requestAnimationFrame(step);
 }
+
 async function playElevenLabsAudio(data){
   if(typeof data?.audioBase64!=='string'||!data.audioBase64.length){
     stopLipSync();
