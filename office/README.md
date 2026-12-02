@@ -30,7 +30,7 @@ The deployed function expects these n8n endpoints:
 | /webhook/charlie-chat | { "message": "<prompt>" } | A non-empty string in reply, output, text, or response |
 | /webhook/charlie-tts | { "message": "<spoken reply>", "language": "en-US" or "fil-PH" } | { "audioBase64": "...", "audioMimeType": "audio/mpeg" } |
 
-The n8n connector was unavailable during this update, so the live workflow names, active status, provider credentials, and whether these webhook paths are configured still need to be confirmed in n8n. The contract above comes from the deployed office-api source; it does not confirm that the workflows are live.
+Verified in the n8n editor: both Charlie AI workflows are published. Their POST webhook paths are `/webhook/charlie-chat` and `/webhook/charlie-tts`, and each webhook uses a separate Header Auth credential. The Edge Function sends `x-office-secret`; the corresponding Header Auth names and secret values should remain configured in n8n. The health endpoint is verified, but no paid LLM or TTS execution was run.
 
 ## Configure Supabase Auth
 
@@ -48,7 +48,7 @@ The office-api Edge Function reads these values from its server environment:
 
 - N8N_BASE_URL
 - N8N_WEBHOOK_SECRET
-- N8N_TTS_SECRET (optional; defaults to N8N_WEBHOOK_SECRET)
+- N8N_TTS_WEBHOOK_SECRET (optional; defaults to N8N_WEBHOOK_SECRET)
 - OFFICE_ALLOWED_USER_ID
 - SUPABASE_SECRET_KEY (preferred; a Supabase secret API key). If unset, the function falls back to SUPABASE_SERVICE_ROLE_KEY for compatibility.
 
