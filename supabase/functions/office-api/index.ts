@@ -141,7 +141,11 @@ Deno.serve(async (req) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  const serviceKey = Deno.env.get("SUPABASE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  try {
+    const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}") as Record<string, unknown>;
+    if (typeof secretKeys.default === "string" && secretKeys.default) serviceKey = secretKeys.default;
+  } catch { /* preserve the legacy fallback if the key map is unavailable */ }
   const allowedUserId = Deno.env.get("OFFICE_ALLOWED_USER_ID");
   const n8nBaseUrl = Deno.env.get("N8N_BASE_URL")?.replace(/\/$/, "");
   const webhookSecret = Deno.env.get("N8N_WEBHOOK_SECRET");
